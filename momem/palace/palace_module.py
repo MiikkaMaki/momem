@@ -532,6 +532,9 @@ class palace_module(thesdk):
         self.netlists = []       # Wrapper netlists make_netlist wrote
         self.netlist_dir = ''    # Destination folder of the netlist copy (default: the
                                  # nearest spice folder above the .simcfg)
+        self.netlist_name = ''   # Basename of the delivered netlist copy, without
+                                 # the extension (default: the cellname of the
+                                 # .simcfg, or the simcfg stem)
         self.em_result = {}      # Raw result dict of make_simcfg
 
         if len(arg) >= 1:
@@ -894,8 +897,10 @@ class palace_module(thesdk):
         and the best Touchstone result - the EM model with a 0 Hz point (_dc...) is
         what it wants. The netlist is written next to the .sNp, and the main netlist is
         copied into the destination folder (`netlist_dir`; default: the nearest spice
-        folder above the .simcfg) as <cellname>.ngcir for ngspice,
-        <cellname>.inc for the other simulators.
+        folder above the .simcfg) as <netlist_name>.ngcir for ngspice,
+        <netlist_name>.inc for the other simulators - `netlist_name` names the
+        delivered copy (the parent entity of the simulator interface sets it),
+        and defaults to the cellname of the .simcfg.
         The contents of the <...>_le file (the equivalent-circuit subckt the wrapper
         instantiates) are appended to the copy after a comment, and include lines are
         commented out, so it stands alone; the copy's top-level subckt is renamed to
@@ -952,9 +957,11 @@ class palace_module(thesdk):
 
     def _copy_netlist_to_spice(self, simulator):
         """Copy the wrapper's main netlist into the destination folder, under a stable
-        name a testbench can include: <destination>/<cellname>.ngcir for ngspice,
-        <destination>/<cellname>.inc for the other simulators (<cellname> comes from
-        the .simcfg's saved values). The destination is `netlist_dir` when it is set
+        name a testbench can include: <destination>/<netlist_name>.ngcir for ngspice,
+        <destination>/<netlist_name>.inc for the other simulators - `netlist_name`
+        names the delivered copy (set by the parent entity of the simulator
+        interface), and defaults to the cellname of the .simcfg (or the simcfg
+        stem). The destination is `netlist_dir` when it is set
         (created when missing), else the nearest spice folder above the .simcfg's
         folder - the .simcfg can sit deep in the entity tree (e.g. simulations/em/<cell>),
         so the parents are searched for a spice folder, and a warning, with no copy,
@@ -993,8 +1000,14 @@ class palace_module(thesdk):
                 return None
         with open(os.path.expanduser(self.simcfg), encoding="utf-8") as f:
             saved_values = json.load(f).get("saved_values", {})
-        cellname = saved_values.get("cellname") or self.cell \
+        simcfg_cell = saved_values.get("cellname") or self.cell \
             or os.path.splitext(os.path.basename(self.simcfg))[0]
+        # The delivered copy is named after `netlist_name` when it is set
+        # (the parent entity of the simulator interface), else after the
+        # cell of the .simcfg - and the copy's top-level subckt is renamed
+        # to the same name, so the file the testbench includes instantiates
+        # the cell it names.
+        cellname = self.netlist_name or simcfg_cell
         suffix = ".ngcir" if simulator == "ngspice" else ".inc"
         comment = "*" if simulator == "ngspice" else "//"
         candidates = [path for path in self.netlists

@@ -285,6 +285,10 @@ class openems(thesdk):
         mod.gdsfile = self.gdsfile
         mod.cell = self._cell
         mod.outdir = self.parent.momemsimpath
+        # the simulation output lands directly in the simulation folder of
+        # the parent entity: the Touchstone is written to
+        # <momemsimpath>/<result_filenames>.s<N>p
+        mod.sim_path = self.parent.momemsimpath
         mod.model_basename = self.model_basename or self.parent.result_filenames
         mod.workflow_dir = self.workflowdir
         mod.stackupfile = self.stackup

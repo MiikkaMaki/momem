@@ -156,9 +156,10 @@ class momem_simcmd(thesdk):
         Applies for Palace only! Circuit simulator of the wrapper netlist written
         after the run: 'ngspice', 'vacask' or 'spectre'. Default '' (no netlist).
     netlist_dir : string
-        Applies for Palace only! Destination folder of the wrapper netlist copy
-        (default: the nearest spice folder above the simulation folder).
-        Default ''.
+        Applies for Palace only! Destination folder of the wrapper netlist copy.
+        Default '': the spice folder of the parent entity (<entitypath>/spice).
+        The delivered netlist is named after the parent entity
+        (<parent name>.ngcir for ngspice, <parent name>.inc for the others).
     timeout : float
         Applies for Palace and openEMS! Seconds before the solver steps give up.
         Default 3600.0.

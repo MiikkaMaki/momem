@@ -280,7 +280,12 @@ class palace(thesdk):
         self.timeout = float(val.timeout)
         self.mesh_only = bool(getattr(val, 'preview', False))
         self.circuit = getattr(val, 'circuit', '')
-        self.netlist_dir = getattr(val, 'netlist_dir', '')
+        # The final netlist is delivered into the spice folder of the parent
+        # entity (<entitypath>/spice) unless the simcmd names another
+        # destination.
+        self.netlist_dir = getattr(val, 'netlist_dir', '') \
+            or (os.path.join(self.parent.entitypath, 'spice')
+                if getattr(self.parent, 'entitypath', '') else '')
 
         # -- openEMS-only controls, not used by Palace --
         tuned = [name for name, value, default in
@@ -322,6 +327,7 @@ class palace(thesdk):
         mod.nfreq, mod.fsweeptype = self.nfreq, self.fsweeptype
         mod.circuit = self.circuit
         mod.netlist_dir = self.netlist_dir
+        mod.netlist_name = getattr(self.parent, 'name', '')
         mod.timeout = self.timeout
         result = mod.make_simcfg()
         self.simcfg = mod.simcfg
@@ -347,10 +353,12 @@ class palace(thesdk):
 
     def make_netlist(self, simulator=None):
         ''' The circuit wrapper netlist from the EM results (the EM model
-        with the PDK device models at the ports). The main netlist is copied
-        into netlist_dir (default: the nearest spice folder above the
-        simulation folder) as <cellname>.ngcir for ngspice, <cellname>.inc
-        for the other simulators.
+        with the PDK device models at the ports). The final netlist is
+        delivered into the spice folder of the parent entity
+        (netlist_dir; default: <entitypath>/spice) as <parent name>.ngcir
+        for ngspice, <parent name>.inc for the other simulators - the
+        top-level subckt of the copy is renamed to the same name, so the
+        file the testbench includes instantiates the cell it names.
         '''
         mod = self.em_module
         netlists = mod.make_netlist(simulator=simulator or self.circuit)
@@ -378,6 +386,8 @@ class palace(thesdk):
         suffix = f'.s{match.group(1)}p' if match else '.sp'
         target = os.path.join(self.parent.momemsimpath,
                               f'{self.parent.result_filenames}{suffix}')
+        import pdb 
+        pdb.set_trace()
         shutil.copyfile(snp, target)
         self.print_log(type='I', msg=f'Copied {snp} to {target}')
         self.results = [target]

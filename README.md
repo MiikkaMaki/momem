@@ -14,7 +14,11 @@ and the simulation is driven the same way for all of them:
 
 The entity extracts (or receives) the layout, drives the selected solver on
 the frequency plan of the simulation command, and reads the Touchstone
-result into `self.extracts.Members['net']` as a `scikit-rf` Network.
+result into `self.extracts.Members['net']` as a `scikit-rf` Network. The
+simulation output always lands in the simulation folder of the parent
+entity (simpath), and the final wrapper netlist (palace) is delivered into
+the spice folder of the parent entity as `<entity name>.inc` (or
+`.ngcir` for ngspice) - no manual renaming is needed.
 
 No PDK is assumed: the entity makes no default assumptions about the PDK.
 Every PDK-dependent input - the PDK folder, the solver stackup files, the
@@ -73,7 +77,9 @@ _ = momem_simcmd(self, impedance=50,
                  pin_dirs=['-X', 'X'],           # X,-X,Y,-Y in-plane, Z,-Z via
                  margin=50.0, feed_gap=2.0,
                  circuit='ngspice',              # wrapper netlist: ngspice,
-                 netlist_dir='spice')            # vacask or spectre
+                 netlist_dir='')                 # vacask or spectre; default
+                                                 # destination: <entitypath>/spice,
+                                                 # delivered as <entity name>.inc
 ```
 
 Requirements: the PDK in `$PDK_ROOT/$PDK` (open_pdks convention), the

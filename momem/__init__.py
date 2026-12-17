@@ -53,6 +53,23 @@ import skrf as rf
 class momem(thesdk,metaclass=abc.ABCMeta):
     @property
     def _classfile(self):
+        """String
+
+        The class file of the entity. For a testbench entity that
+        subclasses momem, this resolves from the module that defines the
+        concrete class - so the entity name, the entity and simulation
+        paths, and the result filenames are the testbench entity's, not
+        momem's, even when the testbench entity does not define its own
+        _classfile.
+        """
+        module = sys.modules.get(type(self).__module__)
+        file = getattr(module, '__file__', None) if module is not None else None
+        if file and os.path.realpath(file) != os.path.realpath(__file__):
+            # the concrete entity class is defined in another module: its
+            # entity root is the directory of that module, named after the
+            # class - the same convention every thesdk entity follows
+            return os.path.join(os.path.dirname(os.path.realpath(file)),
+                                type(self).__name__)
         return os.path.dirname(os.path.realpath(__file__)) + "/"+__name__
 
     #These need to be converted to abstact properties
