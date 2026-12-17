@@ -96,9 +96,10 @@ class momem_simcmd(thesdk):
         Applies for ADS only! Transmission line mesh density. Cells per line width
         Default: 0.
     gdsfile : string
-        Applies for Palace and openEMS! Path to the layout GDS to simulate. When not
-        given, the layout is extracted from Virtuoso with strmout like in the EMX
-        interface (needs VIRTUOSO_DIR, TECHLIB and LAYERMAP_PATH). Default ''.
+        Applies for Palace and openEMS! Path to the layout GDS to simulate.
+        Required - no default is assumed: the simulation fails without it.
+        The gdsfile attribute of the parent entity is accepted as well.
+        Default ''.
     stackup : string
         Applies for Palace and openEMS! Path to the solver stackup file of the
         PDK: the FEM stackup XML for Palace (as shipped with setupEM), the

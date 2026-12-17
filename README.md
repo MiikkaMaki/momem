@@ -81,8 +81,9 @@ klayout_em_export salt package (`KLAYOUT_EM_EXPORT_PLUGIN`, or
 `$VIRTUOSO_DIR/.klayout/salt/klayout_em_export`), the FEM stackup XML
 (simcmd `stackup` or `PALACE_STACKUP`), and the palace venv on the PATH
 (`setupEM`, `gds2palace`, `run_palace`, `resultViewer`). The solver run
-needs Linux. Without `gdsfile`, the layout is extracted from Virtuoso with
-strmout like for emx (needs `VIRTUOSO_DIR`, `TECHLIB`, `LAYERMAP_PATH`).
+needs Linux. The layout GDS is a required input: give it in the simcmd
+(`gdsfile`) or as the `gdsfile` attribute of the entity - no default is
+assumed and nothing is extracted from Virtuoso.
 
 ## Simulator: openems
 
@@ -148,8 +149,8 @@ simulators are ignored. The common ones:
 - `swpstart`, `swpstop`, `swpstep` — the frequency sweep in Hz (or
   `swpvalues` for an explicit list; palace and openems degrade it to
   min..max with `len(swpvalues)` points)
-- `gdsfile` — the layout to simulate; without it, palace and openems
-  extract the GDS from Virtuoso like emx does
+- `gdsfile` — the layout to simulate; required for palace and openems
+  (no default is assumed, nothing is extracted from Virtuoso)
 - `stackup` — the solver stackup file (palace: the FEM XML, openems: the
   openEMS XML)
 - `timeout` — seconds before the solver steps give up (default 3600)

@@ -23,23 +23,20 @@ The simulation flow (run):
    sweep (swpstart/swpstop/swpstep, as in the ads and emx interfaces), the
    port reference impedance (impedance), the EM port pins and their
    directions (pins, pin_dirs - the ports are placed from these net labels
-   of the layout), the stackup XML, and the layout (gdsfile, when it is not
-   extracted from Virtuoso).
-3. generate_gds - the layout: an externally given GDS, or extracted from
-   Virtuoso with strmout like the emx interface does (needs VIRTUOSO_DIR,
-   TECHLIB and LAYERMAP_PATH).
-4. make_em_setup - the klayout_em_export EM export: an EM region around the
+   of the layout), the stackup XML, and the layout (gdsfile - required,
+   no default is assumed).
+3. make_em_setup - the klayout_em_export EM export: an EM region around the
    layout (margin), an EM port on each pin - the in-plane pins get a feed
    stub of their metal drawn from the pin's direction - and the PDK device
    replacement. Writes <gds>_em.gds with <gds>_em.simcfg and the port map
    into the entity simulation folder, and sets simcfg.
-5. execute_palace_simulation - the .simcfg in setupEM (headless): the
+4. execute_palace_simulation - the .simcfg in setupEM (headless): the
    Create Model step (mesh + Palace config), the parameterized frequency
    range, and the solver run (run_palace + combine_snp).
-6. make_netlist - optional circuit wrapper netlist (ngspice, vacask,
+5. make_netlist - optional circuit wrapper netlist (ngspice, vacask,
    spectre) when the simcmd requests one (circuit): the EM model with the
    PDK device models at the ports.
-7. copy_results - the best Touchstone file to
+6. copy_results - the best Touchstone file to
    <momemsimpath>/<result_filenames>.s<N>p.
 
 The solver-dependent work is done by momem.palace.palace_module, ported
@@ -56,7 +53,6 @@ from thesdk import *
 from momem.palace.palace_module import palace_module
 
 import numpy as np
-import subprocess
 import shutil
 import re
 
@@ -84,8 +80,7 @@ class palace(thesdk):
         # -- inputs --
         self._gdsfile = ''       # Externally given layout (simcmd gdsfile)
         self._stackup = ''       # The FEM stackup XML of the solver
-        self._cell = ''          # Top cell (default: the only top cell, or cellname
-                                 # when the GDS is extracted from Virtuoso)
+        self._cell = ''          # Top cell (default: the only top cell)
         self.pins = []           # Net labels of the EM ports, in port order
         self.pin_dirs = []       # Direction of each pin: X, -X, Y, -Y, Z, -Z
         self.margin = 50.0       # EM region margin around the layout, um
@@ -112,46 +107,6 @@ class palace(thesdk):
         self.results = []        # Touchstone .sNp files of the run
         self.netlists = []       # Wrapper netlists make_netlist wrote
         self.em_result = {}      # Raw result dict of make_em_setup
-
-    @property
-    def pin_attribute_num(self):
-        '''
-        Pin attribute number for the GDS and simulation. Has to be the same
-        for the gds and the simulation.
-        '''
-        if not hasattr(self, '_pin_attribute_num'):
-            self._pin_attribute_num = 2
-        return self._pin_attribute_num
-
-    @property
-    def techlib(self):
-        '''
-        String
-
-        Name of the PDK technology library used for the designs.
-        Defaults to environment variable os.environ["TECHLIB"].
-        '''
-        if not hasattr(self, '_techlib'):
-            self._techlib = f'{os.environ["TECHLIB"]}'
-        return self._techlib
-    @techlib.setter
-    def techlib(self, value):
-        self._techlib = value
-
-    @property
-    def layermappath(self):
-        '''
-        String
-
-        Path to the PDK layer map. Defaults to environment variable
-        os.environ["LAYERMAP_PATH"].
-        '''
-        if not hasattr(self, '_layermappath'):
-            self._layermappath = f'{os.environ["LAYERMAP_PATH"]}'
-        return self._layermappath
-    @layermappath.setter
-    def layermappath(self, value):
-        self._layermappath = value
 
     @property
     def pluginpath(self):
@@ -214,34 +169,16 @@ class palace(thesdk):
     def gdsfile(self):
         '''String
 
-        The layout to simulate. An externally given GDS (set via the simcmd
-        gdsfile or this property), or the GDS generated into the simulation
-        folder with generate_gds() (the strmout extraction from Virtuoso,
-        like the emx interface does).
+        The layout to simulate (GDS). No default is assumed: it is resolved
+        from the gdsfile of the simcmd, or the gdsfile attribute of the
+        parent entity - the simulation fails without it.
         '''
-        if not hasattr(self, '_gdsgenerated'):
-            self._gdsgenerated = False
-        if self._gdsfile:
-            return self._gdsfile
-        return f'{self.parent.momemsimpath}/{self.parent.result_filenames}.gds'
+        if not hasattr(self, '_gdsfile'):
+            self._gdsfile = ''
+        return self._gdsfile
     @gdsfile.setter
     def gdsfile(self, value):
         self._gdsfile = value
-
-    @property
-    def gdscmd(self):
-        '''
-        GDS extraction command (used for simulating the design), as in the
-        emx interface.
-
-        Can not be set externally, and parsed from other variables:
-        libname, cellname, techlib, layermappath, pin_attribute_num
-        '''
-        if not hasattr(self, '_gdscmd'):
-            self._gdscmd = f'cd {os.environ["VIRTUOSO_DIR"]} && strmout -library {self.parent.libname} -strmFile {self.parent.momemsimpath}/{self.parent.result_filenames}.gds \
-                    -rundir {os.environ["VIRTUOSO_DIR"]} -topCell {self.parent.cellname} -view layout -techLib {self.techlib} -layermap {self.layermappath} \
-                    -logFile {self.parent.momemsimpath}/strmOut.log -summaryFile {self.parent.momemsimpath}/gds_summary.log -verbose -pinAttNum {self.pin_attribute_num}'
-        return self._gdscmd
 
     @property
     def em_module(self):
@@ -276,17 +213,6 @@ class palace(thesdk):
                         msg=f'{tool} is not on the PATH - the simulation run will '
                             'fail unless it is available (the palace venv).')
 
-    def generate_gds(self):
-        '''
-        Method to generate the GDS file with strmout, like the emx interface
-        does. Sets cell to the extracted top cell (parent.cellname).
-        '''
-        self.print_log(type='I',
-                msg=f"Running external command {self.gdscmd}")
-        subprocess.check_output(self.gdscmd, shell=True)
-        self._gdsgenerated = True
-        self._cell = self.parent.cellname
-
     def set_simulation_options(self, **kwargs):
         ''' Automatically called function to set the simulation settings from
         the momem_simcmd of the parent.
@@ -296,8 +222,10 @@ class palace(thesdk):
         min..max with len(swpvalues) points: Palace sweeps min..max with
         nfreq points). impedance is the port reference impedance, pins and
         pin_dirs place the EM ports from the net labels of the layout,
-        stackup and gdsfile give the solver inputs when they are not
-        extracted, and circuit requests the wrapper netlist after the run.
+        stackup and gdsfile give the solver inputs (both required - no
+        defaults are assumed; the gdsfile attribute of the parent entity is
+        accepted for the layout), and circuit requests the wrapper netlist
+        after the run.
         '''
         members = list(self.parent.simcmd_bundle.Members.values())
         if not members:
@@ -329,8 +257,13 @@ class palace(thesdk):
                     msg=f'A log sweep cannot start at {self.fmin:g} Hz. Fix and run again.')
 
         # -- layout, stackup and ports --
-        if getattr(val, 'gdsfile', ''):
-            self._gdsfile = val.gdsfile
+        if not self._gdsfile:
+            # precedence: an explicitly set gdsfile, then the simcmd, then
+            # the gdsfile attribute of the parent entity
+            if getattr(val, 'gdsfile', ''):
+                self._gdsfile = val.gdsfile
+            elif getattr(self.parent, 'gdsfile', ''):
+                self._gdsfile = self.parent.gdsfile
         if getattr(val, 'stackup', ''):
             self._stackup = val.stackup
         self.pins = list(val.pins)
@@ -361,7 +294,7 @@ class palace(thesdk):
                  if value != default]
         if tuned:
             self.print_log(type='W',
-                    msg=f"Palace does not use the openEMS mesh controls "
+                    msg=f"Palace does not use the FDTD mesh controls "
                         f"{', '.join(tuned)} - the mesh is built by setupEM.")
 
     def make_em_setup(self):
@@ -455,7 +388,10 @@ class palace(thesdk):
         self.check_environment_variables()
         self.set_simulation_options()
         if not os.path.isfile(os.path.expanduser(self.gdsfile)):
-            self.generate_gds()
+            self.print_log(type='F',
+                    msg=f'No layout: {self.gdsfile!r} is not a file. Give the layout '
+                        'GDS in the simcmd (gdsfile) or as the gdsfile of the parent '
+                        'entity. No default is assumed.')
         self.make_em_setup()
         self.execute_palace_simulation()
         if self.mesh_only:

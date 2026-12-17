@@ -23,16 +23,13 @@ The simulation flow (run):
    sweep (swpstart/swpstop/swpstep, as in the ads and emx interfaces; the
    FDTD excitation is Gaussian, so the samples are linear), the explicit
    port definitions on the layer stack (openems_ports), the stackup XML,
-   the FDTD mesh controls, and the layout (gdsfile, when it is not
-   extracted from Virtuoso).
-3. generate_gds - the layout: an externally given GDS, or extracted from
-   Virtuoso with strmout like the emx interface does (needs VIRTUOSO_DIR,
-   TECHLIB and LAYERMAP_PATH).
-4. execute_openems_simulation - the FDTD model from the stackup, the GDS
+   the FDTD mesh controls, and the layout (gdsfile - required, no default
+   is assumed).
+3. execute_openems_simulation - the FDTD model from the stackup, the GDS
    and the port definitions, every port excited in turn, the S-parameters
    of all port pairs post-processed into a Touchstone file - with the
    2-port differential inductor point metrics (L, Q, R) as a bonus.
-5. copy_results - the Touchstone file to
+4. copy_results - the Touchstone file to
    <momemsimpath>/<result_filenames>.s<N>p.
 
 Differences to the other simulators of this entity, by the nature of the
@@ -55,7 +52,6 @@ from thesdk import *
 from momem.openems.openems_module import openems_module
 
 import numpy as np
-import subprocess
 import shutil
 import re
 
@@ -83,8 +79,7 @@ class openems(thesdk):
         # -- inputs --
         self._gdsfile = ''       # Externally given layout (simcmd gdsfile)
         self._stackup = ''       # The openEMS stackup XML of the PDK
-        self._cell = ''          # Top cell (default: the only top cell, or cellname
-                                 # when the GDS is extracted from Virtuoso)
+        self._cell = ''          # Top cell (default: the only top cell)
         self.ports = []          # Explicit port definitions (dicts with portnumber,
                                  # voltage, port_Z0, source_layernum, from_layername,
                                  # to_layername, direction)
@@ -113,46 +108,6 @@ class openems(thesdk):
         self.results = []         # Touchstone .sNp files of the run
         self.em_metrics = {}      # The 2-port point metrics (L, Q, R at f_target)
         self.em_result = {}       # Raw result dict of the run
-
-    @property
-    def pin_attribute_num(self):
-        '''
-        Pin attribute number for the GDS and simulation. Has to be the same
-        for the gds and the simulation.
-        '''
-        if not hasattr(self, '_pin_attribute_num'):
-            self._pin_attribute_num = 2
-        return self._pin_attribute_num
-
-    @property
-    def techlib(self):
-        '''
-        String
-
-        Name of the PDK technology library used for the designs.
-        Defaults to environment variable os.environ["TECHLIB"].
-        '''
-        if not hasattr(self, '_techlib'):
-            self._techlib = f'{os.environ["TECHLIB"]}'
-        return self._techlib
-    @techlib.setter
-    def techlib(self, value):
-        self._techlib = value
-
-    @property
-    def layermappath(self):
-        '''
-        String
-
-        Path to the PDK layer map. Defaults to environment variable
-        os.environ["LAYERMAP_PATH"].
-        '''
-        if not hasattr(self, '_layermappath'):
-            self._layermappath = f'{os.environ["LAYERMAP_PATH"]}'
-        return self._layermappath
-    @layermappath.setter
-    def layermappath(self, value):
-        self._layermappath = value
 
     @property
     def workflowdir(self):
@@ -198,34 +153,16 @@ class openems(thesdk):
     def gdsfile(self):
         '''String
 
-        The layout to simulate. An externally given GDS (set via the simcmd
-        gdsfile or this property), or the GDS generated into the simulation
-        folder with generate_gds() (the strmout extraction from Virtuoso,
-        like the emx interface does).
+        The layout to simulate (GDS). No default is assumed: it is resolved
+        from the gdsfile of the simcmd, or the gdsfile attribute of the
+        parent entity - the simulation fails without it.
         '''
-        if not hasattr(self, '_gdsgenerated'):
-            self._gdsgenerated = False
-        if self._gdsfile:
-            return self._gdsfile
-        return f'{self.parent.momemsimpath}/{self.parent.result_filenames}.gds'
+        if not hasattr(self, '_gdsfile'):
+            self._gdsfile = ''
+        return self._gdsfile
     @gdsfile.setter
     def gdsfile(self, value):
         self._gdsfile = value
-
-    @property
-    def gdscmd(self):
-        '''
-        GDS extraction command (used for simulating the design), as in the
-        emx interface.
-
-        Can not be set externally, and parsed from other variables:
-        libname, cellname, techlib, layermappath, pin_attribute_num
-        '''
-        if not hasattr(self, '_gdscmd'):
-            self._gdscmd = f'cd {os.environ["VIRTUOSO_DIR"]} && strmout -library {self.parent.libname} -strmFile {self.parent.momemsimpath}/{self.parent.result_filenames}.gds \
-                    -rundir {os.environ["VIRTUOSO_DIR"]} -topCell {self.parent.cellname} -view layout -techLib {self.techlib} -layermap {self.layermappath} \
-                    -logFile {self.parent.momemsimpath}/strmOut.log -summaryFile {self.parent.momemsimpath}/gds_summary.log -verbose -pinAttNum {self.pin_attribute_num}'
-        return self._gdscmd
 
     @property
     def em_module(self):
@@ -251,17 +188,6 @@ class openems(thesdk):
                     msg='The openEMS Python bindings are needed (import openEMS failed). '
                         'Install them into the Python this entity runs in.')
 
-    def generate_gds(self):
-        '''
-        Method to generate the GDS file with strmout, like the emx interface
-        does. Sets cell to the extracted top cell (parent.cellname).
-        '''
-        self.print_log(type='I',
-                msg=f"Running external command {self.gdscmd}")
-        subprocess.check_output(self.gdscmd, shell=True)
-        self._gdsgenerated = True
-        self._cell = self.parent.cellname
-
     def set_simulation_options(self, **kwargs):
         ''' Automatically called function to set the simulation settings from
         the momem_simcmd of the parent.
@@ -272,7 +198,10 @@ class openems(thesdk):
         Gaussian). The ports are the explicit openems_ports definitions -
         with port_Z0 filled from impedance where a definition omits it.
         pins/pin_dirs only apply to Palace (the openEMS workflow has no
-        net-label port placement), and no wrapper netlist is written.
+        net-label port placement), and no wrapper netlist is written. The
+        layout (gdsfile), the workflow folder and the stackup are required -
+        no defaults are assumed (the gdsfile attribute of the parent entity
+        is accepted for the layout).
         '''
         members = list(self.parent.simcmd_bundle.Members.values())
         if not members:
@@ -301,8 +230,13 @@ class openems(thesdk):
         self.fsweeptype = getattr(val, 'fsweeptype', 'linear')
 
         # -- layout, stackup and ports --
-        if getattr(val, 'gdsfile', ''):
-            self._gdsfile = val.gdsfile
+        if not self._gdsfile:
+            # precedence: an explicitly set gdsfile, then the simcmd, then
+            # the gdsfile attribute of the parent entity
+            if getattr(val, 'gdsfile', ''):
+                self._gdsfile = val.gdsfile
+            elif getattr(self.parent, 'gdsfile', ''):
+                self._gdsfile = self.parent.gdsfile
         if getattr(val, 'stackup', ''):
             self._stackup = val.stackup
         if getattr(val, 'workflowdir', ''):
@@ -399,8 +333,7 @@ class openems(thesdk):
         return target
 
     def run(self):
-        """Externally called function to generate a gds and
-        execute openEMS simulation."""
+        """Externally called function to execute openEMS simulation."""
         self.check_environment_variables()
         self.set_simulation_options()
         if not self.workflowdir:
@@ -414,6 +347,9 @@ class openems(thesdk):
                         'simcmd (stackup) or in the OPENEMS_STACKUP environment variable. '
                         'No default is assumed.')
         if not os.path.isfile(os.path.expanduser(self.gdsfile)):
-            self.generate_gds()
+            self.print_log(type='F',
+                    msg=f'No layout: {self.gdsfile!r} is not a file. Give the layout '
+                        'GDS in the simcmd (gdsfile) or as the gdsfile of the parent '
+                        'entity. No default is assumed.')
         self.execute_openems_simulation()
         self.copy_results_to_simpath()
