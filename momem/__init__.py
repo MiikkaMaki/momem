@@ -39,6 +39,8 @@ if not (os.path.abspath('../../thesdk') in sys.path):
 from thesdk import *
 from momem.ads.ads import ads
 from momem.emx.emx import emx
+from momem.palace.palace import palace
+from momem.openems.openems import openems
 from momem.momem_simcmd import momem_simcmd as momem_simcmd
 
 import numpy as np
@@ -329,6 +331,8 @@ class momem(thesdk,metaclass=abc.ABCMeta):
 
         :type: ads
         :type: emx
+        :type: palace
+        :type: openems
 
         """
         if not hasattr(self,'_momem_simulator'):
@@ -336,6 +340,10 @@ class momem(thesdk,metaclass=abc.ABCMeta):
                 self._momem_simulator=emx(parent=self)
             elif self.model == 'ads':
                 self._momem_simulator=ads(parent=self)
+            elif self.model == 'palace':
+                self._momem_simulator=palace(parent=self)
+            elif self.model == 'openems':
+                self._momem_simulator=openems(parent=self)
             else:
                 self.print_log(type='F', msg=f'Unsupported simulator: {self.model}')
         return self._momem_simulator
