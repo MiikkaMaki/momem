@@ -386,8 +386,6 @@ class palace(thesdk):
         suffix = f'.s{match.group(1)}p' if match else '.sp'
         target = os.path.join(self.parent.momemsimpath,
                               f'{self.parent.result_filenames}{suffix}')
-        import pdb 
-        pdb.set_trace()
         shutil.copyfile(snp, target)
         self.print_log(type='I', msg=f'Copied {snp} to {target}')
         self.results = [target]
