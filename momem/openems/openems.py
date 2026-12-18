@@ -4,9 +4,9 @@ openems
 =======
 openEMS EM-field simulation interface package for TheSyDeKick.
 
-Drives the open-source openEMS FDTD solver through the openEMS workflow
-modules of the PDK (the workflow folder given by `workflowdir` - no
-default is assumed), in the same manner as the ads and emx interfaces of
+Drives the open-source openEMS FDTD solver through the gds2openEMS
+workflow modules (the pip package gds2openEMS), in the same manner as the
+ads and emx interfaces of
 this entity:
 the parent entity (momem) selects this simulator with model='openems', and
 run_momem() calls run() of this class. The Touchstone result is delivered
@@ -15,10 +15,12 @@ the momem entity's read_simulation_results() picks it up.
 
 The simulation flow (run):
 
-1. check_environment_variables - the openEMS Python bindings. The
-   PDK-dependent inputs (the openEMS workflow folder, the stackup XML)
-   carry no defaults: they are required explicitly (simcmd or environment
-   variable) and checked in run().
+1. check_environment_variables - the openEMS Python bindings and the
+   gds2openEMS package that provides the workflow modules (both required:
+   `pip install gds2openEMS` brings the package, the bindings come with
+   openEMS itself). The PDK-dependent stackup XML carries no default: it
+   is required explicitly (simcmd or environment variable) and checked in
+   run().
 2. set_simulation_options - the momem_simcmd of the parent: the frequency
    sweep (swpstart/swpstop/swpstep, as in the ads and emx interfaces; the
    FDTD excitation is Gaussian, so the samples are linear), the explicit
@@ -28,18 +30,24 @@ The simulation flow (run):
 3. execute_openems_simulation - the FDTD model from the stackup, the GDS
    and the port definitions, every port excited in turn, the S-parameters
    of all port pairs post-processed into a Touchstone file - with the
-   2-port differential inductor point metrics (L, Q, R) as a bonus.
-4. copy_results - the Touchstone file to
+   point metrics of the port set (the Z/Y matrices at f_target, and for
+   one or two ports the series device equivalent L or C, R, Q) as a bonus.
+4. make_netlist - optional SPICE equivalent circuit (ngspice, vacask) when
+   the simcmd requests one (circuit): the Y-parameters of the result at
+   f_target as a self-contained subckt, delivered into the spice folder of
+   the entity.
+5. copy_results - the Touchstone file to
    <momemsimpath>/<result_filenames>.s<N>p.
 
 Differences to the other simulators of this entity, by the nature of the
 openEMS workflow: the ports are always the explicit openems_ports
 definitions (the workflow has no net-label port placement, so pins/pin_dirs
-do not apply), there is no PDK device replacement or wrapper netlist (the
-Touchstone result is the deliverable), and there is no result viewer.
+do not apply), there is no PDK device replacement (the equivalent-circuit
+netlist is the EM result alone, no PDK device models at the ports), and
+there is no result viewer.
 
-The solver-dependent work is done by momem.openems.openems_module, ported
-from the em_methods entity. This class is the momem-style adapter: it maps
+The solver-dependent work is done by momem.openems.openems_module. This
+class is the momem-style adapter: it maps
 the momem_simcmd parameters and the entity properties onto the module,
 runs the flow, and copies the results where the entity looks for them.
 
@@ -99,37 +107,23 @@ class openems(thesdk):
         self.merge_polygon_size = 1.0
         self.preprocess = False  # Merge nearby polygons when reading the GDS
         self.preview = False     # Structure preview only, no solver run
-        self.f_target = 10e9     # Frequency of the L/Q/R point metrics, Hz
+        self.f_target = 10e9     # Frequency of the point metrics, Hz
+        self.point_metrics = 'auto'  # 'none', 'z' or 'auto' ('inductor': legacy
+                                     # alias of 'auto')
         self.timeout = 3600.0
+
+        # -- equivalent circuit netlist --
+        self.circuit = ''        # ngspice or vacask ('': no netlist)
+        self.netlist_dir = ''    # Destination folder of the netlist copy
+        self.netlists = []       # Netlist files make_netlist wrote
 
         # -- results --
         self.model_basename = ''  # Basename of the results (default: result_filenames)
         self.sim_path = ''        # Simulation folder of the run
         self.results = []         # Touchstone .sNp files of the run
-        self.em_metrics = {}      # The 2-port point metrics (L, Q, R at f_target)
+        self.em_metrics = {}      # The point metrics (Z/Y at f_target, plus the
+                                  # 1-2 port device equivalent)
         self.em_result = {}       # Raw result dict of the run
-
-    @property
-    def workflowdir(self):
-        '''String
-
-        Path to the PDK's openEMS workflow folder (the folder holding the
-        workflow modules). No default is assumed: it is resolved from an
-        explicitly set property, the OPENEMS_WORKFLOW environment variable,
-        or the workflowdir given in the simcmd - the simulation fails
-        without it.
-        '''
-        if not hasattr(self, '_workflowdir'):
-            self._workflowdir = ''
-        if not self._workflowdir:
-            given = os.environ.get('OPENEMS_WORKFLOW', '')
-            if given:
-                self._workflowdir = os.path.abspath(
-                    os.path.expanduser(os.path.expandvars(given)))
-        return self._workflowdir
-    @workflowdir.setter
-    def workflowdir(self, value):
-        self._workflowdir = os.path.abspath(os.path.expanduser(os.path.expandvars(value)))
 
     @property
     def stackup(self):
@@ -176,10 +170,10 @@ class openems(thesdk):
     def check_environment_variables(self):
         '''
         Checks the environment this simulator runs in: the openEMS
-        Python bindings have to be importable. The PDK-dependent inputs
-        (the openEMS workflow folder, the stackup XML) carry no defaults:
-        they are required explicitly (simcmd or environment variable) and
-        checked in run().
+        Python bindings and the gds2openEMS package (the workflow modules)
+        have to be importable. The PDK-dependent stackup XML carries no
+        default: it is required explicitly (simcmd or environment variable)
+        and checked in run().
         '''
         try:
             import openEMS  # noqa: F401
@@ -187,6 +181,13 @@ class openems(thesdk):
             self.print_log(type='F',
                     msg='The openEMS Python bindings are needed (import openEMS failed). '
                         'Install them into the Python this entity runs in.')
+        try:
+            import gds2openEMS  # noqa: F401
+        except ImportError:
+            self.print_log(type='F',
+                    msg='The gds2openEMS package is needed (import gds2openEMS failed). '
+                        'Install it into the Python this entity runs in: '
+                        'pip install gds2openEMS.')
 
     def set_simulation_options(self, **kwargs):
         ''' Automatically called function to set the simulation settings from
@@ -198,10 +199,13 @@ class openems(thesdk):
         Gaussian). The ports are the explicit openems_ports definitions -
         with port_Z0 filled from impedance where a definition omits it.
         pins/pin_dirs only apply to Palace (the openEMS workflow has no
-        net-label port placement), and no wrapper netlist is written. The
-        layout (gdsfile), the workflow folder and the stackup are required -
-        no defaults are assumed (the gdsfile attribute of the parent entity
-        is accepted for the layout).
+        net-label port placement). circuit requests the SPICE equivalent
+        circuit after the run ('ngspice' or 'vacask'; the Palace wrapper
+        netlist with the PDK device models does not apply - the openEMS
+        workflow has no device replacement). The layout (gdsfile) and the
+        stackup are required - no defaults are assumed (the gdsfile
+        attribute of the parent entity is accepted for the layout). The
+        workflow modules come from the gds2openEMS package.
         '''
         members = list(self.parent.simcmd_bundle.Members.values())
         if not members:
@@ -239,8 +243,6 @@ class openems(thesdk):
                 self._gdsfile = self.parent.gdsfile
         if getattr(val, 'stackup', ''):
             self._stackup = val.stackup
-        if getattr(val, 'workflowdir', ''):
-            self._workflowdir = val.workflowdir
         self.ports = [dict(definition) for definition in val.openems_ports]
         for definition in self.ports:
             definition.setdefault('port_Z0', float(val.impedance))
@@ -265,15 +267,18 @@ class openems(thesdk):
         self.preprocess = bool(val.preprocess)
         self.preview = bool(val.preview)
         self.f_target = float(val.f_target)
+        self.point_metrics = getattr(val, 'point_metrics', 'auto')
         self.timeout = float(val.timeout)
         self.model_basename = self.parent.result_filenames
 
-        # -- features the openEMS workflow does not have --
-        if getattr(val, 'circuit', ''):
-            self.print_log(type='W',
-                    msg='The openEMS interface does not write a circuit wrapper netlist '
-                        '(no PDK device replacement) - the Touchstone result is the '
-                        'deliverable.')
+        # -- equivalent circuit netlist (delivered like the Palace one) --
+        self.circuit = getattr(val, 'circuit', '')
+        # The final netlist is delivered into the spice folder of the parent
+        # entity (<entitypath>/spice) unless the simcmd names another
+        # destination.
+        self.netlist_dir = getattr(val, 'netlist_dir', '') \
+            or (os.path.join(self.parent.entitypath, 'spice')
+                if getattr(self.parent, 'entitypath', '') else '')
 
     def execute_openems_simulation(self):
         '''Automatically called function to execute the openEMS simulation:
@@ -290,7 +295,6 @@ class openems(thesdk):
         # <momemsimpath>/<result_filenames>.s<N>p
         mod.sim_path = self.parent.momemsimpath
         mod.model_basename = self.model_basename or self.parent.result_filenames
-        mod.workflow_dir = self.workflowdir
         mod.stackupfile = self.stackup
         mod.ports = list(self.ports)
         mod.fstart, mod.fstop, mod.numfreq = self.fstart, self.fstop, self.numfreq
@@ -304,13 +308,34 @@ class openems(thesdk):
         mod.preprocess = self.preprocess
         mod.preview = self.preview
         mod.f_target = self.f_target
+        mod.point_metrics = self.point_metrics
         mod.timeout = self.timeout
+        mod.circuit = self.circuit
+        mod.netlist_dir = self.netlist_dir
+        mod.netlist_name = getattr(self.parent, 'name', '')
         data = mod.run_sim()
         self.sim_path = mod.sim_path
         self.results = list(mod.results)
         self.em_metrics = dict(mod.em_metrics)
         self.em_result = dict(mod.em_result)
         return data
+
+    def make_netlist(self, simulator=None):
+        ''' The SPICE equivalent circuit of the EM result (ngspice or
+        vacask): the Y-parameters of the Touchstone at f_target synthesized
+        into a self-contained subckt of primitive elements. The subckt has
+        one pin per port (p<portnumber>), and its ground is the SPICE node
+        0 - the GND layer the ports of the run are referenced to. The final
+        netlist is delivered into the spice folder of the parent entity
+        (netlist_dir; default: <entitypath>/spice) as <parent name>.ngcir
+        for ngspice, <parent name>.inc for vacask - the top-level subckt of
+        the copy is renamed to the same name, so the file the testbench
+        includes instantiates the cell it names.
+        '''
+        mod = self.em_module
+        netlists = mod.make_netlist(simulator=simulator or self.circuit)
+        self.netlists = list(netlists or [])
+        return self.netlists
 
     def copy_results_to_simpath(self):
         ''' Copies the Touchstone result into the entity simulation folder as
@@ -340,11 +365,6 @@ class openems(thesdk):
         """Externally called function to execute openEMS simulation."""
         self.check_environment_variables()
         self.set_simulation_options()
-        if not self.workflowdir:
-            self.print_log(type='F',
-                    msg='No openEMS workflow folder: give it in the simcmd '
-                        '(workflowdir) or in the OPENEMS_WORKFLOW environment '
-                        'variable. No default is assumed.')
         if not self.stackup:
             self.print_log(type='F',
                     msg='No stackup for openEMS: give the openEMS stackup XML in the '
@@ -356,4 +376,6 @@ class openems(thesdk):
                         'GDS in the simcmd (gdsfile) or as the gdsfile of the parent '
                         'entity. No default is assumed.')
         self.execute_openems_simulation()
+        if self.circuit:
+            self.make_netlist(self.circuit)
         self.copy_results_to_simpath()

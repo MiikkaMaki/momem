@@ -16,15 +16,17 @@ The entity extracts (or receives) the layout, drives the selected solver on
 the frequency plan of the simulation command, and reads the Touchstone
 result into `self.extracts.Members['net']` as a `scikit-rf` Network. The
 simulation output always lands in the simulation folder of the parent
-entity (simpath), and the final wrapper netlist (palace) is delivered into
-the spice folder of the parent entity as `<entity name>.inc` (or
-`.ngcir` for ngspice) - no manual renaming is needed.
+entity (simpath), and the final netlist - the Palace wrapper netlist, or
+the openEMS SPICE equivalent circuit - is delivered into the spice folder
+of the parent entity as `<entity name>.inc` (or `.ngcir` for ngspice) -
+no manual renaming is needed.
 
 No PDK is assumed: the entity makes no default assumptions about the PDK.
-Every PDK-dependent input - the PDK folder, the solver stackup files, the
-openEMS workflow folder, and the layer names and numbers in the port
-definitions - must be given explicitly via the simulation command or an
-environment variable; a missing input stops the simulation with an error.
+Every PDK-dependent input - the PDK folder, the solver stackup files, and
+the layer names and numbers in the port definitions - must be given
+explicitly via the simulation command or an environment variable; a missing
+input stops the simulation with an error. The openEMS workflow modules
+come from the gds2openEMS package.
 
 ## Usage
 
@@ -95,15 +97,17 @@ assumed and nothing is extracted from Virtuoso.
 
 openEMS (FDTD) through the openEMS workflow modules of the PDK. The ports
 are defined explicitly on the layer stack (the workflow has no net-label
-port placement), and a 2-port run reports the differential inductor point
-metrics (L, Q, R).
+port placement), and the run reports general point metrics: the port Z/Y
+matrices at `f_target` for any port count, and for one or two ports the
+series device equivalent (L or C - inductor, capacitor or resonator alike
+- with R and Q).
 
 ```python
 _ = momem_simcmd(self, impedance=50,
                  swpstart=0, swpstop=10e9, swpstep=0.025e9,
                  gdsfile='my_layout.gds',
                  stackup='pdk_openems_stackup.xml',  # the openEMS stackup XML of the PDK
-                 workflowdir='$PDK_ROOT/$PDK/libs.tech/openems/pdk_openems/workflow',
+                 # workflow modules: the gds2openEMS package (pip install gds2openEMS)
                  openems_ports=[
                      {'portnumber': 1, 'voltage': 1, 'port_Z0': 50,
                       'source_layernum': 1, 'from_layername': 'GND',
@@ -114,15 +118,46 @@ _ = momem_simcmd(self, impedance=50,
                  margin=200,                      # FDTD boundary margin, um
                  cells_per_wavelength=20,
                  energy_limit=-50,
-                 f_target=10e9)                   # frequency of the L/Q/R metrics
+                 f_target=10e9,                   # frequency of the point metrics
+                 point_metrics='auto',            # 'z': matrices only, 'none': off
+                 circuit='ngspice',               # SPICE equivalent circuit:
+                 netlist_dir='')                  # ngspice or vacask; default
+                                                  # destination: <entitypath>/spice,
+                                                  # delivered as <entity name>.ngcir
 ```
 
-Requirements: the openEMS workflow folder of the PDK (simcmd `workflowdir`
-or the `OPENEMS_WORKFLOW` environment variable - no default is assumed),
-and the openEMS Python bindings importable in the Python of the run. The FDTD
+Requirements: the openEMS Python bindings importable in the Python of the
+run, and the gds2openEMS package that provides the workflow modules
+(`pip install gds2openEMS`). The FDTD
 excitation is Gaussian: an `fsweeptype='log'` request warns and samples
-the range linearly. There is no wrapper netlist and no result viewer; the
-Touchstone result is the deliverable.
+the range linearly. There is no result viewer.
+
+The point metrics are selected with `point_metrics`: `'auto'` (default)
+reports the port Z/Y matrices at `f_target` (the first sweep point at or
+above it) and, for one or two ports, the series device equivalent - L or
+C by the sign of the reactance, with the series R and the Q factor, the
+values at the first sweep points (`L_dc`/`C_dc`, `R_dc`) and the peak Q;
+`'z'` reports the matrices only; `'none'` turns the metrics off. The
+metrics land in `em_metrics` of the simulation module: `frequency`, `Z`
+and `Y` (dicts keyed by portnumber), and for one or two ports the device
+keys (`L`/`L_dc` or `C`/`C_dc`, `R`, `Q`, `R_dc`, `Q_peak`).
+
+With `circuit='ngspice'` or `'vacask'` the run also writes the SPICE
+equivalent circuit of the Touchstone result (on the module directly:
+`sim.circuit = 'ngspice'; sim.make_netlist()`, files in `sim.netlists`).
+The circuit is a self-contained `.subckt` of primitive elements - the
+pi model of the port Y-parameters at `f_target` (series R + L/C, shunt
+R ∥ L/C; with more than two ports the general admittance network with
+controlled sources) - exact at `f_target`; the broadband behaviour stays
+in the Touchstone result. The subckt has one pin per port, named
+`p<portnumber>` in portnumber order - a 2-port inductor gives
+`.subckt <name> p1 p2`, instantiated as `X1 <in> <out> <name>` - and the
+ground return of the ports (the GND layer of the run) is the SPICE global
+ground, node 0. The netlist is written next to the Touchstone and
+delivered into the spice folder of the entity (`netlist_dir`; default
+`<entitypath>/spice`) as `<entity name>.ngcir` for ngspice,
+`<entity name>.inc` for vacask - the top-level subckt renamed to the
+entity name.
 
 ## Simulators: ads and emx
 
@@ -140,7 +175,7 @@ Environment variables:
 | ads | `VIRTUOSO_DIR`, `ADSSUBSTRATEFILE`, `EMSTATEFILE` |
 | emx | `VIRTUOSO_DIR`, `EMX_PROC`, `TECHLIB`, `LAYERMAP_PATH` |
 | palace | `PDK_ROOT`, `PDK`, `KLAYOUT_EM_EXPORT_PLUGIN` or `VIRTUOSO_DIR`, palace venv on PATH |
-| openems | `OPENEMS_WORKFLOW` (or simcmd `workflowdir`), `OPENEMS_STACKUP` (or simcmd `stackup`), openEMS Python bindings |
+| openems | openEMS Python bindings, `gds2openEMS` package, `OPENEMS_STACKUP` (or simcmd `stackup`) |
 
 The initial setup of the ads interface (the `emStateFile.xml` template) is
 described in `doc/source/initial_setup_tutorial.rst`; build the
@@ -159,6 +194,13 @@ simulators are ignored. The common ones:
   (no default is assumed, nothing is extracted from Virtuoso)
 - `stackup` — the solver stackup file (palace: the FEM XML, openems: the
   openEMS XML)
+- `circuit` — the netlist written after the run (palace: the wrapper
+  netlist, `ngspice`/`vacask`/`spectre`; openems: the SPICE equivalent
+  circuit, `ngspice`/`vacask`); delivered into `<entitypath>/spice` as
+  `<entity name>.inc` (or `.ngcir` for ngspice) unless `netlist_dir` names
+  another destination
+- `f_target`, `point_metrics` — openems: the frequency and the mode of the
+  point metrics (`auto`, `z`, `none`)
 - `timeout` — seconds before the solver steps give up (default 3600)
 - `preview` — openems: structure preview only; palace: mesh-only run
 
