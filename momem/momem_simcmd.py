@@ -95,6 +95,74 @@ class momem_simcmd(thesdk):
     TL_mesh_cells : int
         Applies for ADS only! Transmission line mesh density. Cells per line width
         Default: 0.
+    gdsfile : string
+        Applies for Palace and openEMS! Path to the layout GDS to simulate.
+        Required - no default is assumed: the simulation fails without it.
+        The gdsfile attribute of the parent entity is accepted as well.
+        Default ''.
+    stackup : string
+        Applies for Palace and openEMS! Path to the solver stackup file of the
+        PDK: the FEM stackup XML for Palace (as shipped with setupEM), the
+        openEMS stackup XML for openEMS. Overrides the PALACE_STACKUP /
+        OPENEMS_STACKUP environment variables. No default is assumed: the
+        simulation fails without it. Default ''.
+    workflowdir : string
+        Applies for openEMS! Path to the PDK's openEMS workflow folder (the
+        folder holding the workflow modules). Overrides the OPENEMS_WORKFLOW
+        environment variable. No default is assumed: the simulation fails
+        without it. Default ''.
+    fsweeptype : string
+        Applies for Palace and openEMS! 'linear' or 'log'. On openEMS a log sweep
+        warns and runs linear (the FDTD excitation is Gaussian). Default 'linear'.
+    pins : list
+        Applies for Palace only! Net labels of the EM ports, in port order. The ports
+        are placed from these labels on the layout metal. Default [].
+    pin_dirs : list
+        Applies for Palace only! Direction of each pin, in the same order as pins:
+        X, -X, Y, -Y for an in-plane port (the sign sets the polarity), Z, -Z for a
+        via port to the next metal. Default [].
+    margin : float
+        Applies for Palace and openEMS! EM region / simulation boundary margin around
+        the layout, um. Default None: 50 for Palace, 200 for openEMS.
+    feed_gap : float
+        Applies for Palace only! Width of the slit between the metal and the drawn
+        feed stub of an in-plane port, um. Default 2.0.
+    openems_ports : list
+        Applies for openEMS only! Explicit port definitions on the layer stack. List
+        of dicts with portnumber, voltage, port_Z0, source_layernum, from_layername,
+        to_layername and direction. port_Z0 defaults to impedance. Default [].
+    boundaries : list
+        Applies for openEMS only! The six FDTD boundary conditions.
+        Default ['PEC']*6.
+    cells_per_wavelength : float
+        Applies for openEMS only! FDTD mesh density at fstop. Default 20.
+    energy_limit : float
+        Applies for openEMS only! FDTD end criterion in dB. Default -50.
+    refined_cellsize : float
+        Applies for openEMS only! Refined mesh cell size, um. Default 1.0.
+    merge_polygon_size : float
+        Applies for openEMS only! Polygon merge distance when preprocess is on, um.
+        Default 1.0.
+    preprocess : bool
+        Applies for openEMS only! Merge nearby polygons when reading the GDS.
+        Default False.
+    f_target : float
+        Applies for openEMS only! Frequency of the 2-port differential inductor point
+        metrics (L, Q, R), Hz. Default 10e9.
+    preview : bool
+        Applies for openEMS only! Structure preview only, no solver run. For Palace
+        this maps to a mesh-only run (no solver run). Default False.
+    circuit : string
+        Applies for Palace only! Circuit simulator of the wrapper netlist written
+        after the run: 'ngspice', 'vacask' or 'spectre'. Default '' (no netlist).
+    netlist_dir : string
+        Applies for Palace only! Destination folder of the wrapper netlist copy.
+        Default '': the spice folder of the parent entity (<entitypath>/spice).
+        The delivered netlist is named after the parent entity
+        (<parent name>.ngcir for ngspice, <parent name>.inc for the others).
+    timeout : float
+        Applies for Palace and openEMS! Seconds before the solver steps give up.
+        Default 3600.0.
 
     Examples
     --------
@@ -106,6 +174,28 @@ class momem_simcmd(thesdk):
 
     ADS sweep from 0 to 100 GHz with 1GHz steps and default mesh settings:: 
         _=momem_simcmd(self, swpstop=100e9, swpstep=1e9)
+
+    Palace sweep from 1 to 10 GHz with 101 points, ports placed from the net
+    labels rf_in and rf_out, and an ngspice wrapper netlist after the run::
+
+        _=momem_simcmd(self, swpstart=1e9, swpstop=10e9, swpstep=0.09e9,
+                stackup='pdk_FEM_stackup.xml',   # the FEM stackup XML of the PDK
+                pins=['rf_in', 'rf_out'], pin_dirs=['-X', 'X'],
+                circuit='ngspice')
+
+    openEMS sweep from 0 to 10 GHz with 401 points, explicit ports on the
+    layer stack (layer names and numbers as defined by the openEMS stackup
+    of the PDK)::
+
+        _=momem_simcmd(self, swpstart=0, swpstop=10e9, swpstep=0.025e9,
+                stackup='pdk_openems_stackup.xml',
+                workflowdir='$PDK_ROOT/$PDK/libs.tech/openems/pdk_openems/workflow',
+                openems_ports=[{'portnumber': 1, 'voltage': 1, 'port_Z0': 50,
+                                'source_layernum': 1, 'from_layername': 'GND',
+                                'to_layername': 'Metal1', 'direction': 'z'},
+                               {'portnumber': 2, 'voltage': 1, 'port_Z0': 50,
+                                'source_layernum': 2, 'from_layername': 'GND',
+                                'to_layername': 'Metal1', 'direction': 'z'}])
     '''
 
     @property
@@ -138,6 +228,27 @@ class momem_simcmd(thesdk):
             self.parallel = kwargs.get('parallel',0)
             self.quasistatic = kwargs.get('quasistatic',True)
             self.key = kwargs.get('key',None)
+            # -- open-source EM solvers (palace, openems) --
+            self.gdsfile = kwargs.get('gdsfile','')
+            self.stackup = kwargs.get('stackup','')
+            self.workflowdir = kwargs.get('workflowdir','')
+            self.fsweeptype = kwargs.get('fsweeptype','linear')
+            self.pins = kwargs.get('pins',[]) if type(kwargs.get('pins', [])) == list else [kwargs.get('pins')]
+            self.pin_dirs = kwargs.get('pin_dirs',[]) if type(kwargs.get('pin_dirs', [])) == list else [kwargs.get('pin_dirs')]
+            self.margin = kwargs.get('margin',None)
+            self.feed_gap = kwargs.get('feed_gap',2.0)
+            self.openems_ports = kwargs.get('openems_ports',[]) if type(kwargs.get('openems_ports', [])) == list else [kwargs.get('openems_ports')]
+            self.boundaries = kwargs.get('boundaries',['PEC']*6)
+            self.cells_per_wavelength = kwargs.get('cells_per_wavelength',20)
+            self.energy_limit = kwargs.get('energy_limit',-50)
+            self.refined_cellsize = kwargs.get('refined_cellsize',1.0)
+            self.merge_polygon_size = kwargs.get('merge_polygon_size',1.0)
+            self.preprocess = kwargs.get('preprocess',False)
+            self.f_target = kwargs.get('f_target',10e9)
+            self.preview = kwargs.get('preview',False)
+            self.circuit = kwargs.get('circuit','')
+            self.netlist_dir = kwargs.get('netlist_dir','')
+            self.timeout = kwargs.get('timeout',3600.0)
         except:
             self.print_log(type='E',msg=traceback.format_exc())
             self.print_log(type='F', msg="Simulation command definition failed.")

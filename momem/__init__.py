@@ -39,9 +39,12 @@ if not (os.path.abspath('../../thesdk') in sys.path):
 from thesdk import *
 from momem.ads.ads import ads
 from momem.emx.emx import emx
+from momem.palace.palace import palace
+from momem.openems.openems import openems
 from momem.momem_simcmd import momem_simcmd as momem_simcmd
 
 import numpy as np
+import re
 import subprocess
 from datetime import datetime
 import shutil
@@ -50,6 +53,23 @@ import skrf as rf
 class momem(thesdk,metaclass=abc.ABCMeta):
     @property
     def _classfile(self):
+        """String
+
+        The class file of the entity. For a testbench entity that
+        subclasses momem, this resolves from the module that defines the
+        concrete class - so the entity name, the entity and simulation
+        paths, and the result filenames are the testbench entity's, not
+        momem's, even when the testbench entity does not define its own
+        _classfile.
+        """
+        module = sys.modules.get(type(self).__module__)
+        file = getattr(module, '__file__', None) if module is not None else None
+        if file and os.path.realpath(file) != os.path.realpath(__file__):
+            # the concrete entity class is defined in another module: its
+            # entity root is the directory of that module, named after the
+            # class - the same convention every thesdk entity follows
+            return os.path.join(os.path.dirname(os.path.realpath(file)),
+                                type(self).__name__)
         return os.path.dirname(os.path.realpath(__file__)) + "/"+__name__
 
     #These need to be converted to abstact properties
@@ -252,20 +272,29 @@ class momem(thesdk,metaclass=abc.ABCMeta):
     def cleanup_momemsimpath(self):
         """ Method to clean up files from momemsimpath.
 
-        Leaves just the S-parameter file
+        Leaves just the S-parameter file(s): everything else - files,
+        extensionless files and the simulation subfolders (e.g. the
+        palace_model folder of a Palace run) - is removed. Set
+        preserve_momemfiles to skip the cleanup entirely.
         """
         if os.path.exists(self.momemsimpath):
             self.print_log(type='I',
                     msg=f"Cleaning up {self.momemsimpath}")
             for target in os.listdir(self.momemsimpath):
-                # If some regex guru wants to find a better method
-                # please implement, do this for now.
-                filename, file_extension = os.path.splitext(target)
-                # Remove everything except the S-parameter file
-                if not (file_extension[-1]=='p' and 's' in file_extension):
-                    targetpath=f'{self.momemsimpath}/{target}'
-                    self.print_log(type='I',msg=f"Deleting {targetpath}")
-                    os.system(f'rm -f {targetpath}')
+                targetpath = os.path.join(self.momemsimpath, target)
+                # Remove everything except the S-parameter files
+                # (Touchstone .sNp, as written by every simulator interface)
+                if re.search(r'\.s\d*p$', target):
+                    continue
+                self.print_log(type='I', msg=f"Deleting {targetpath}")
+                try:
+                    if os.path.isdir(targetpath):
+                        shutil.rmtree(targetpath)
+                    else:
+                        os.remove(targetpath)
+                except OSError as error:
+                    self.print_log(type='W',
+                            msg=f"Could not delete {targetpath}: {error}")
 
     @property
     def runname(self):
@@ -329,6 +358,8 @@ class momem(thesdk,metaclass=abc.ABCMeta):
 
         :type: ads
         :type: emx
+        :type: palace
+        :type: openems
 
         """
         if not hasattr(self,'_momem_simulator'):
@@ -336,6 +367,10 @@ class momem(thesdk,metaclass=abc.ABCMeta):
                 self._momem_simulator=emx(parent=self)
             elif self.model == 'ads':
                 self._momem_simulator=ads(parent=self)
+            elif self.model == 'palace':
+                self._momem_simulator=palace(parent=self)
+            elif self.model == 'openems':
+                self._momem_simulator=openems(parent=self)
             else:
                 self.print_log(type='F', msg=f'Unsupported simulator: {self.model}')
         return self._momem_simulator
