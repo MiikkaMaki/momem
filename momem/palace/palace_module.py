@@ -48,7 +48,6 @@ from a testbench; this module is also usable directly:
     sim.make_netlist()
 
 Initially written by Miikka Mäki miikka.maki@aalto.fi, 2026.
-Ported into the momem entity from the em_methods entity, 2026.
 Palace EM-simulation workflow built on the klayout_em_export/setupEM tools.
 """
 

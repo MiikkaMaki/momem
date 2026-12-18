@@ -106,11 +106,6 @@ class momem_simcmd(thesdk):
         openEMS stackup XML for openEMS. Overrides the PALACE_STACKUP /
         OPENEMS_STACKUP environment variables. No default is assumed: the
         simulation fails without it. Default ''.
-    workflowdir : string
-        Applies for openEMS! Path to the PDK's openEMS workflow folder (the
-        folder holding the workflow modules). Overrides the OPENEMS_WORKFLOW
-        environment variable. No default is assumed: the simulation fails
-        without it. Default ''.
     fsweeptype : string
         Applies for Palace and openEMS! 'linear' or 'log'. On openEMS a log sweep
         warns and runs linear (the FDTD excitation is Gaussian). Default 'linear'.
@@ -147,16 +142,25 @@ class momem_simcmd(thesdk):
         Applies for openEMS only! Merge nearby polygons when reading the GDS.
         Default False.
     f_target : float
-        Applies for openEMS only! Frequency of the 2-port differential inductor point
-        metrics (L, Q, R), Hz. Default 10e9.
+        Applies for openEMS only! Frequency of the point metrics (the Z/Y
+        parameter matrices, and the 1-2 port device equivalent L/C, R, Q),
+        Hz. Default 10e9.
+    point_metrics : string
+        Applies for openEMS only! Point metrics computed after the run:
+        'auto' (the Z/Y matrices at f_target, and for one or two ports the
+        series device equivalent: L or C with R and Q), 'z' (the matrices
+        only), 'none'. Default 'auto'.
     preview : bool
         Applies for openEMS only! Structure preview only, no solver run. For Palace
         this maps to a mesh-only run (no solver run). Default False.
     circuit : string
-        Applies for Palace only! Circuit simulator of the wrapper netlist written
-        after the run: 'ngspice', 'vacask' or 'spectre'. Default '' (no netlist).
+        Applies for Palace and openEMS! Circuit simulator of the netlist
+        written after the run: Palace writes the wrapper netlist with the
+        PDK device models ('ngspice', 'vacask' or 'spectre'), openEMS the
+        SPICE equivalent circuit of the EM result ('ngspice' or 'vacask').
+        Default '' (no netlist).
     netlist_dir : string
-        Applies for Palace only! Destination folder of the wrapper netlist copy.
+        Applies for Palace and openEMS! Destination folder of the netlist copy.
         Default '': the spice folder of the parent entity (<entitypath>/spice).
         The delivered netlist is named after the parent entity
         (<parent name>.ngcir for ngspice, <parent name>.inc for the others).
@@ -185,17 +189,17 @@ class momem_simcmd(thesdk):
 
     openEMS sweep from 0 to 10 GHz with 401 points, explicit ports on the
     layer stack (layer names and numbers as defined by the openEMS stackup
-    of the PDK)::
+    of the PDK), and an ngspice equivalent circuit after the run::
 
         _=momem_simcmd(self, swpstart=0, swpstop=10e9, swpstep=0.025e9,
                 stackup='pdk_openems_stackup.xml',
-                workflowdir='$PDK_ROOT/$PDK/libs.tech/openems/pdk_openems/workflow',
                 openems_ports=[{'portnumber': 1, 'voltage': 1, 'port_Z0': 50,
                                 'source_layernum': 1, 'from_layername': 'GND',
                                 'to_layername': 'Metal1', 'direction': 'z'},
                                {'portnumber': 2, 'voltage': 1, 'port_Z0': 50,
                                 'source_layernum': 2, 'from_layername': 'GND',
-                                'to_layername': 'Metal1', 'direction': 'z'}])
+                                'to_layername': 'Metal1', 'direction': 'z'}],
+                circuit='ngspice')
     '''
 
     @property
@@ -231,7 +235,6 @@ class momem_simcmd(thesdk):
             # -- open-source EM solvers (palace, openems) --
             self.gdsfile = kwargs.get('gdsfile','')
             self.stackup = kwargs.get('stackup','')
-            self.workflowdir = kwargs.get('workflowdir','')
             self.fsweeptype = kwargs.get('fsweeptype','linear')
             self.pins = kwargs.get('pins',[]) if type(kwargs.get('pins', [])) == list else [kwargs.get('pins')]
             self.pin_dirs = kwargs.get('pin_dirs',[]) if type(kwargs.get('pin_dirs', [])) == list else [kwargs.get('pin_dirs')]
@@ -245,6 +248,7 @@ class momem_simcmd(thesdk):
             self.merge_polygon_size = kwargs.get('merge_polygon_size',1.0)
             self.preprocess = kwargs.get('preprocess',False)
             self.f_target = kwargs.get('f_target',10e9)
+            self.point_metrics = kwargs.get('point_metrics','auto')
             self.preview = kwargs.get('preview',False)
             self.circuit = kwargs.get('circuit','')
             self.netlist_dir = kwargs.get('netlist_dir','')

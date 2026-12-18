@@ -39,8 +39,8 @@ The simulation flow (run):
 6. copy_results - the best Touchstone file to
    <momemsimpath>/<result_filenames>.s<N>p.
 
-The solver-dependent work is done by momem.palace.palace_module, ported
-from the em_methods entity. This class is the momem-style adapter: it maps
+The solver-dependent work is done by momem.palace.palace_module. This
+class is the momem-style adapter: it maps
 the momem_simcmd parameters and the entity properties onto the module,
 runs the flow, and copies the results where the entity looks for them.
 
@@ -297,6 +297,10 @@ class palace(thesdk):
                   ('f_target', val.f_target, 10e9),
                   ('preprocess', val.preprocess, False))
                  if value != default]
+        if getattr(val, 'point_metrics', 'auto') != 'auto':
+            self.print_log(type='W',
+                    msg=f"Palace does not compute the openEMS point metrics "
+                        f"(point_metrics={getattr(val, 'point_metrics', 'auto')!r}).")
         if tuned:
             self.print_log(type='W',
                     msg=f"Palace does not use the FDTD mesh controls "
