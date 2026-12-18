@@ -110,6 +110,8 @@ class openems(thesdk):
         self.f_target = 10e9     # Frequency of the point metrics, Hz
         self.point_metrics = 'auto'  # 'none', 'z' or 'auto' ('inductor': legacy
                                      # alias of 'auto')
+        self.reciprocity = False  # Symmetric 2-port: only the first port is
+                                  # excited, S12 := S21 and S22 := S11
         self.timeout = 3600.0
 
         # -- equivalent circuit netlist --
@@ -202,7 +204,9 @@ class openems(thesdk):
         net-label port placement). circuit requests the SPICE equivalent
         circuit after the run ('ngspice' or 'vacask'; the Palace wrapper
         netlist with the PDK device models does not apply - the openEMS
-        workflow has no device replacement). The layout (gdsfile) and the
+        workflow has no device replacement). reciprocity assumes a symmetric
+        2-port: only the first port is excited and the S-matrix is completed
+        (S12 := S21, S22 := S11). The layout (gdsfile) and the
         stackup are required - no defaults are assumed (the gdsfile
         attribute of the parent entity is accepted for the layout). The
         workflow modules come from the gds2openEMS package.
@@ -268,6 +272,7 @@ class openems(thesdk):
         self.preview = bool(val.preview)
         self.f_target = float(val.f_target)
         self.point_metrics = getattr(val, 'point_metrics', 'auto')
+        self.reciprocity = bool(getattr(val, 'reciprocity', False))
         self.timeout = float(val.timeout)
         self.model_basename = self.parent.result_filenames
 
@@ -309,6 +314,7 @@ class openems(thesdk):
         mod.preview = self.preview
         mod.f_target = self.f_target
         mod.point_metrics = self.point_metrics
+        mod.reciprocity = self.reciprocity
         mod.timeout = self.timeout
         mod.circuit = self.circuit
         mod.netlist_dir = self.netlist_dir

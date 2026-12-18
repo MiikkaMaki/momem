@@ -150,6 +150,14 @@ class momem_simcmd(thesdk):
         'auto' (the Z/Y matrices at f_target, and for one or two ports the
         series device equivalent: L or C with R and Q), 'z' (the matrices
         only), 'none'. Default 'auto'.
+    reciprocity : bool
+        Applies for openEMS only! Assume a symmetric 2-port and skip the
+        second excitation: only the first port is simulated, S12 := S21
+        (reciprocity) and S22 := S11 (equivalent ports) - about half the
+        run time, with a warning in the log. Only valid when the two ports
+        really are mirror images (same metal and reference impedance,
+        mirrored geometry, no asymmetric fill or neighbours). Palace stops
+        with an error when this is set. Default False.
     preview : bool
         Applies for openEMS only! Structure preview only, no solver run. For Palace
         this maps to a mesh-only run (no solver run). Default False.
@@ -249,6 +257,7 @@ class momem_simcmd(thesdk):
             self.preprocess = kwargs.get('preprocess',False)
             self.f_target = kwargs.get('f_target',10e9)
             self.point_metrics = kwargs.get('point_metrics','auto')
+            self.reciprocity = kwargs.get('reciprocity',False)
             self.preview = kwargs.get('preview',False)
             self.circuit = kwargs.get('circuit','')
             self.netlist_dir = kwargs.get('netlist_dir','')

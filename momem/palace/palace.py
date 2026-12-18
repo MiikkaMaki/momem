@@ -288,6 +288,11 @@ class palace(thesdk):
                 if getattr(self.parent, 'entitypath', '') else '')
 
         # -- openEMS-only controls, not used by Palace --
+        if getattr(val, 'reciprocity', False):
+            self.print_log(type='F',
+                    msg='reciprocity is not implemented for Palace: the solver '
+                        'simulates every excitation. Give reciprocity=False, or '
+                        'run the structure with the openEMS interface.')
         tuned = [name for name, value, default in
                  (('boundaries', val.boundaries, ['PEC'] * 6),
                   ('cells_per_wavelength', val.cells_per_wavelength, 20),

@@ -120,6 +120,9 @@ _ = momem_simcmd(self, impedance=50,
                  energy_limit=-50,
                  f_target=10e9,                   # frequency of the point metrics
                  point_metrics='auto',            # 'z': matrices only, 'none': off
+                 reciprocity=False,               # True: symmetric 2-port - only
+                                                  # port 1 excited, S22:=S11,
+                                                  # S12:=S21 (half the run time)
                  circuit='ngspice',               # SPICE equivalent circuit:
                  netlist_dir='')                  # ngspice or vacask; default
                                                   # destination: <entitypath>/spice,
@@ -201,6 +204,10 @@ simulators are ignored. The common ones:
   another destination
 - `f_target`, `point_metrics` — openems: the frequency and the mode of the
   point metrics (`auto`, `z`, `none`)
+- `reciprocity` — openems: assume a symmetric 2-port and skip the second
+  excitation (only port 1 is simulated; S12 := S21, S22 := S11 — about
+  half the run time, a warning is logged). Only valid when the two ports
+  really are mirror images. Palace stops with an error when it is set
 - `timeout` — seconds before the solver steps give up (default 3600)
 - `preview` — openems: structure preview only; palace: mesh-only run
 

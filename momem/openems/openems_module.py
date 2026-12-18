@@ -106,6 +106,9 @@ class openems_module(thesdk):
         self.unit = 1e-6
         self.merge_polygon_size = 1.0
         self.preprocess = False  # Merge nearby polygons when reading the GDS
+        self.reciprocity = False  # Assume a symmetric 2-port: only the first port
+                                  # is excited, S12 := S21 and S22 := S11 (about
+                                  # half the run time; a warning is logged)
         self._workflow_version = ''  # gds2openEMS package version of the run
                                      # (log line and em_result)
 
@@ -270,6 +273,9 @@ class openems_module(thesdk):
         if self.point_metrics not in ('none', 'z', 'auto', 'inductor'):
             raise ValueError(f"point_metrics {self.point_metrics!r} is not one of "
                              "none, z, auto")
+        if self.reciprocity and len(self.ports) != 2:
+            raise ValueError(
+                f"reciprocity assumes a symmetric 2-port (got {len(self.ports)} ports)")
         if self.fsweeptype == 'log' and not self._log_warned:
             self._log_warned = True
             self.print_log(type='W', msg="openEMS excites with a Gaussian pulse and "
@@ -295,8 +301,9 @@ class openems_module(thesdk):
         '''Simulate the layout with openEMS: read the stackup and the GDS,
         size the FDTD mesh from the wavelength at `fstop` in dielectric and
         the cells per wavelength, excite every port in turn
-        (util_simulation_setup), then post-process: the S-parameters of all
-        port pairs into a Touchstone file, and the point metrics at
+        (util_simulation_setup) - only the first port when `reciprocity`
+        assumes a symmetric 2-port - then post-process: the S-parameters of
+        all port pairs into a Touchstone file, and the point metrics at
         `f_target` - the Z/Y matrices of the port set, and for one or two
         ports the series device equivalent (L or C, R, Q).
         Sets `results` (the Touchstone files) and `em_metrics`.
@@ -359,6 +366,14 @@ class openems_module(thesdk):
                 "every port a non-zero voltage")
         active = [definition for definition in self._sorted_ports()
                   if float(definition.get('voltage', 1)) != 0]
+        if self.reciprocity:
+            self.print_log(type='W', msg=
+                "reciprocity: assuming a symmetric 2-port - only port "
+                f"{numbers[0]} is excited, S12 := S21 and S22 := S11. This is only "
+                "valid when the two ports really are equivalent (mirrored geometry, "
+                "same metal and reference impedance, no asymmetric fill or "
+                "neighbours).")
+            active = active[:1]    # the second half of the runs is skipped
         data_paths = []
         for definition in active:
             excite_ports = [int(definition['portnumber'])]
@@ -372,7 +387,8 @@ class openems_module(thesdk):
                 self.preview, self.postprocess_only))
         self.em_result = dict(self.em_result, data_paths=data_paths,
                               excited_ports=[int(d['portnumber']) for d in active],
-                              workflow=self._workflow_version)
+                              workflow=self._workflow_version,
+                              reciprocity=bool(self.reciprocity))
 
         if self.preview or self.postprocess_only:
             self.print_log(type='I', msg="preview/postprocess-only run: no "
@@ -388,9 +404,20 @@ class openems_module(thesdk):
 
         # S-parameters of every port pair: S[i][j] = response i, excitation j
         # (the row is the response port, the column the excitation)
-        S = np.array([[tools['utilities'].calculate_Sij(response, excitation, f,
-                                                        self.sim_path, simulation_ports)
-                       for excitation in numbers] for response in numbers])
+        if self.reciprocity:
+            # one excitation only: the first port's column is measured, and
+            # the matrix is completed by the assumption warned about above -
+            # S12 := S21 (reciprocity) and S22 := S11 (equivalent ports)
+            S = np.empty((len(numbers), len(numbers), len(f)), dtype=complex)
+            for row, response in enumerate(numbers):
+                S[row, 0, :] = tools['utilities'].calculate_Sij(
+                    response, numbers[0], f, self.sim_path, simulation_ports)
+            S[0, 1, :] = S[1, 0, :]
+            S[1, 1, :] = S[0, 0, :]
+        else:
+            S = np.array([[tools['utilities'].calculate_Sij(response, excitation, f,
+                                                            self.sim_path, simulation_ports)
+                           for excitation in numbers] for response in numbers])
         if numbers != list(range(1, len(numbers) + 1)):
             self.print_log(type='W', msg=f"port numbers {numbers} are not 1..{len(numbers)}: "
                                          "the Touchstone file assumes the order they are "
